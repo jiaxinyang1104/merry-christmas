@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Merry Christmas</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      background: #06080D;
+      color: #F4ECD8;
+      font-family: Baskerville, "Palatino Linotype", Georgia, serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .poster {
+      position: relative;
+      width: min(92vw, 69vh);
+      width: min(92vw, 69vh, 69dvh);
+      aspect-ratio: 3 / 4;
+      container-type: inline-size;
+      overflow: hidden;
+      isolation: isolate;
+      background: linear-gradient(145deg, #151D30, #0C1220 75%);
+      box-shadow: 0 24px 68px #0009, 0 3px 10px #0009;
+    }
+
+    .art {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    h1 {
+      position: absolute;
+      top: 13.4%;
+      left: 0;
+      width: 100%;
+      margin: 0;
+      text-align: center;
+      font-style: italic;
+      font-weight: 400;
+      line-height: .94;
+    }
+
+    .title-line {
+      display: block;
+      width: max-content;
+      margin-inline: auto;
+      padding-inline: .12em;
+      color: #FFFFFF;
+      font-size: 8.112cqw;
+      letter-spacing: -.025em;
+      -webkit-text-stroke: max(.29px, .06cqw) #D9B76A;
+      paint-order: stroke fill;
+      filter: drop-shadow(0 0 .075em #E6BC6C45);
+    }
+
+    .title-line:first-child {
+      --line-offset: 18%;
+      transform: translateX(-.04em) rotate(-3deg);
+    }
+
+    .title-line:last-child {
+      margin-top: .09em;
+    }
+
+    @supports (background-clip: text) {
+      .title-line {
+        background:
+          linear-gradient(112deg, transparent 39%, #FFFFFF80 45%, #FFFFFF 50%, #FFFFFF95 53%, transparent 61%)
+            calc(var(--title-sweep, 120%) - var(--line-offset, 0%)) 0 / 240% 100% no-repeat,
+          linear-gradient(180deg, #FFFFFF 36%, #EBEEF4 86%);
+        background-clip: text;
+        color: transparent;
+      }
+    }
+
+    .wish {
+      position: absolute;
+      inset: auto 8% 6.08%;
+      margin: 0;
+      color: #F4ECD8E0;
+      font-family: "Snell Roundhand", "Segoe Script", "Bradley Hand", "Brush Script MT", cursive;
+      font-size: 3.65cqw;
+      line-height: 1.3;
+      text-align: center;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="poster" aria-labelledby="greeting" aria-describedby="art-description shortcuts" data-density="minimal">
+    <canvas class="art" aria-hidden="true"></canvas>
+    <h1 id="greeting"><span class="title-line">Merry</span> <span class="title-line">Christmas</span></h1>
+    <p class="wish">May your winter be warm and bright.</p>
+    <p class="visually-hidden" id="art-description">A hand-drawn evergreen with antique gold lights beneath a star, on midnight-blue paper.</p>
+    <p class="visually-hidden" id="shortcuts">Press D to change decoration density. Press Space to pause or play.</p>
+    <p class="visually-hidden" id="status" role="status"></p>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const WIDTH = 720;
+      const HEIGHT = 960;
+      const TAU = Math.PI * 2;
+      const INK = {
+        ivory: "#F4ECD8",
+        gold: "#DFB970",
+        paleGold: "#F0D495",
+        fadedGold: "#BFA472",
+        shadowGold: "#7F6D51"
+      };
+      const poster = document.querySelector(".poster");
+      const greeting = document.querySelector("#greeting");
+      const canvas = document.querySelector(".art");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const status = document.querySelector("#status");
+      const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+
+      function seededRandom(seed) {
+        return () => {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+      }
+
+      const mix = (a, b, weight) => a + (b - a) * weight;
+      const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+      const point = (x, y) => ({ x, y });
+
+      function stroke(context, color, width, opacity, trace) {
+        const alpha = context.globalAlpha;
+        context.beginPath();
+        trace(context);
+        context.strokeStyle = color;
+        context.lineWidth = width;
+        context.globalAlpha = alpha * opacity;
+        context.stroke();
+        context.globalAlpha = alpha;
+      }
+
+      function line(context, a, b, color, width, opacity) {
+        stroke(context, color, width, opacity, path => {
+          path.moveTo(a.x, a.y);
+          path.lineTo(b.x, b.y);
+        });
+      }
+
+      function dot(context, x, y, radius, color, opacity) {
+        const alpha = context.globalAlpha;
+        context.beginPath();
+        context.arc(x, y, radius, 0, TAU);
+        context.fillStyle = color;
+        context.globalAlpha = alpha * opacity;
+        context.fill();
+        context.globalAlpha = alpha;
+      }
+
+      function cubic(curve, t) {
+        const [a, b, c, d] = curve;
+        const u = 1 - t;
+        return point(
+          u ** 3 * a.x + 3 * u ** 2 * t * b.x + 3 * u * t ** 2 * c.x + t ** 3 * d.x,
+          u ** 3 * a.y + 3 * u ** 2 * t * b.y + 3 * u * t ** 2 * c.y + t ** 3 * d.y
+        );
+      }
+
+      function traceCurve(context, curve) {
+        const [a, b, c, d] = curve;
+        context.moveTo(a.x, a.y);
+        context.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
+      }
+
+      function direction(curve, t) {
+        const previous = cubic(curve, Math.max(0, t - .015));
+        const next = cubic(curve, Math.min(1, t + .015));
+        return Math.atan2(next.y - previous.y, next.x - previous.x);
+      }
+
+      function offset(origin, angle, distance) {
+        return point(origin.x + Math.cos(angle) * distance, origin.y + Math.sin(angle) * distance);
+      }
+
+      function paperSurface() {
+        const paper = document.createElement("canvas");
+        paper.width = WIDTH;
+        paper.height = HEIGHT;
+        const surface = paper.getContext("2d");
+        const pixels = surface.createImageData(WIDTH, HEIGHT);
+        const random = seededRandom(1843);
+        const sampleGrid = (size) => {
+          const columns = Math.ceil(WIDTH / size) + 1;
+          const rows = Math.ceil(HEIGHT / size) + 1;
+          const samples = Float32Array.from({ length: columns * rows }, () => random() - .5);
+          return (x, y) => {
+            const left = Math.floor(x / size);
+            const top = Math.floor(y / size);
+            const u = (x / size) - left;
+            const v = (y / size) - top;
+            const blendX = u * u * (3 - 2 * u);
+            const blendY = v * v * (3 - 2 * v);
+            const i = top * columns + left;
+            return mix(mix(samples[i], samples[i + 1], blendX),
+              mix(samples[i + columns], samples[i + columns + 1], blendX), blendY);
+          };
+        };
+        const cloud = sampleGrid(108);
+        const tooth = sampleGrid(4);
+        const dark = [12, 18, 32];
+        const blue = [21, 29, 48];
+
+        for (let y = 0; y < HEIGHT; y++) {
+          for (let x = 0; x < WIDTH; x++) {
+            const index = (y * WIDTH + x) * 4;
+            const distance = Math.hypot((x - 296) / 560, (y - 345) / 710);
+            const wash = clamp(1.05 - distance * 1.01 + cloud(x, y) * .2, 0, 1);
+            const fleck = random() - .5;
+            const grain = fleck * 7.0 + tooth(x, y) * 5.6 + cloud(x, y) * 3.6;
+            for (let channel = 0; channel < 3; channel++) {
+              pixels.data[index + channel] = mix(dark[channel], blue[channel], wash) + grain;
+            }
+            pixels.data[index + 3] = 255;
+          }
+        }
+        surface.putImageData(pixels, 0, 0);
+
+        for (let i = 0; i < 2200; i++) {
+          const x = random() * WIDTH;
+          const y = random() * HEIGHT;
+          line(surface, point(x, y), point(x + random() * 2.7, y + random() * 1.8 - .9),
+            random() > .58 ? INK.ivory : "#02040A", .35 + random() * .38, .035 + random() * .105);
+        }
+        return paper;
+      }
+
+      function diamond(context, x, y, horizontal, vertical, color, opacity, width = .8) {
+        stroke(context, color, width, opacity, path => {
+          path.moveTo(x, y - vertical);
+          path.quadraticCurveTo(x + horizontal * .24, y - vertical * .19, x + horizontal, y);
+          path.quadraticCurveTo(x + horizontal * .24, y + vertical * .19, x, y + vertical);
+          path.quadraticCurveTo(x - horizontal * .24, y + vertical * .19, x - horizontal, y);
+          path.quadraticCurveTo(x - horizontal * .24, y - vertical * .19, x, y - vertical);
+        });
+      }
+
+      function paintTwig(context, root, angle, length, random, strength) {
+        const tip = offset(root, angle, length);
+        const bend = offset(root, angle + (random() - .5) * .6, length * .57);
+        const stem = [root, bend, bend, tip];
+        stroke(context, INK.fadedGold, .47, strength * .64, path => traceCurve(path, stem));
+
+        const needles = Math.max(3, Math.round(length / 4.2));
+        for (let i = 0; i < needles; i++) {
+          for (const side of [-1, 1]) {
+            const t = (i + .38 + random() * .48) / needles;
+            const start = cubic(stem, t);
+            const reach = (2.5 + random() * 7.6) * (1.12 - t * .58);
+            const next = offset(start, angle + side * (.25 + random() * .82), reach);
+            const color = random() > .84 ? INK.ivory : random() > .47 ? INK.gold : INK.fadedGold;
+            stroke(context, color, .38 + random() * .5, strength * (.39 + random() * .61), path => {
+              path.moveTo(start.x, start.y);
+              path.quadraticCurveTo(mix(start.x, next.x, .5), mix(start.y, next.y, .5) + .9,
+                next.x, next.y);
+            });
+          }
+        }
+      }
+
+      function engraveBranch(context, curve, random, { strength, fullness, stemWidth }) {
+        const [start, , , tip] = curve;
+        const length = Math.hypot(tip.x - start.x, tip.y - start.y);
+        const count = Math.max(5, Math.floor(length / 6.5));
+
+        stroke(context, INK.shadowGold, stemWidth + .82, strength * .52, path => traceCurve(path, curve));
+        stroke(context, INK.paleGold, stemWidth * .61, strength * .71, path => traceCurve(path, curve));
+
+        for (let i = 0; i < count; i++) {
+          for (const side of [-1, 1]) {
+            const t = (i + .35 + random() * .58) / count;
+            const origin = cubic(curve, t);
+            const angle = direction(curve, t) + side * (.22 + random() * .76);
+            const shape = (Math.sin(t * Math.PI) ** .71) * (1.11 - t * .38);
+            const length = (3 + fullness * shape * (.32 + random() * .72))
+              * (Math.sin(angle) > .48 ? .67 : 1);
+            paintTwig(context, origin, angle, length, random, strength * (.58 + random() * .42));
+          }
+        }
+      }
+
+      // Each bough has its own root, tip and bend, including branches facing the viewer.
+      const boughs = [
+        [357, 361, 335, 346, 6], [360, 370, 389, 351, 9],
+        [357, 388, 320, 372, 11], [361, 394, 401, 373, 12],
+        [357, 412, 304, 402, 14], [362, 421, 420, 395, 17],
+        [360, 434, 284, 431, 19], [365, 444, 425, 418, 17],
+        [357, 454, 307, 463, 15], [363, 466, 448, 448, 25],
+        [361, 480, 269, 474, 24], [361, 494, 430, 484, 22],
+        [361, 509, 257, 502, 20], [361, 520, 463, 507, 30],
+        [357, 535, 285, 547, 28], [360, 546, 481, 537, 28],
+        [357, 561, 232, 553, 28], [360, 573, 461, 570, 29],
+        [356, 586, 252, 589, 32], [358, 598, 502, 588, 28],
+        [355, 609, 223, 617, 28], [357, 623, 483, 622, 32],
+        [356, 635, 209, 648, 34], [359, 648, 517, 638, 30],
+        [355, 660, 226, 669, 33], [360, 671, 511, 671, 29],
+        [354, 683, 194, 697, 31], [359, 694, 539, 693, 39],
+        [355, 709, 213, 723, 44], [359, 718, 509, 720, 35],
+        [356, 729, 187, 751, 40], [359, 735, 540, 742, 43],
+        [353, 745, 225, 756, 41], [360, 746, 490, 768, 38]
+      ];
+
+      const facingBoughs = [
+        [358, 377, 346, 395, 4], [357, 415, 372, 430, 5],
+        [356, 455, 333, 479, 6], [360, 493, 386, 513, 8],
+        [359, 533, 314, 549, 11], [357, 531, 397, 563, 7],
+        [356, 578, 304, 604, 10], [356, 578, 418, 607, 5],
+        [350, 627, 321, 656, 9], [357, 632, 402, 663, 11],
+        [350, 680, 306, 711, 13], [353, 684, 421, 715, 9],
+        [352, 715, 278, 748, 13], [360, 724, 442, 755, 15],
+        [354, 740, 328, 777, 10], [357, 737, 387, 770, 8]
+      ];
+
+      const rearBoughs = [
+        [357, 392, 334, 380, 5], [360, 412, 386, 390, 11],
+        [357, 441, 320, 421, 15], [360, 456, 405, 430, 14],
+        [355, 485, 302, 459, 18], [359, 506, 431, 467, 17],
+        [356, 535, 280, 518, 15], [359, 546, 450, 520, 23],
+        [355, 572, 268, 551, 25], [359, 583, 446, 544, 21],
+        [354, 620, 260, 593, 19], [358, 638, 471, 602, 21],
+        [354, 675, 251, 630, 27], [357, 690, 472, 649, 27],
+        [353, 727, 234, 684, 29], [357, 746, 492, 704, 32]
+      ];
+
+      const treeAxis = 360;
+      const treeTurnDuration = 12;
+
+      function makeBoughs(scale) {
+        const random = seededRandom(23612);
+        const groups = [
+          [boughs, 0, .68], [rearBoughs, -1, .56], [facingBoughs, 1, .76]
+        ];
+        return groups.flatMap(([branches, side, strength]) => branches.map(([x, y, tx, ty, bend], index) => {
+          const dx = tx - x;
+          const depth = side === 0
+            ? Math.abs(dx) * Math.sin(index * 2.4) * .62
+            : side * (11 + (y - 340) * (.24 + random() * .10));
+          const reach = Math.hypot(dx, depth);
+          const rise = ty - y;
+          const fullness = 12 + (y - 340) * .067;
+          const margin = Math.ceil(fullness + 15);
+          const top = Math.min(0, rise) - margin;
+          const width = Math.ceil(reach + 2 * margin);
+          const height = Math.ceil(Math.max(0, rise, bend) - top + margin);
+          const sprite = document.createElement("canvas");
+          sprite.width = Math.ceil(width * scale);
+          sprite.height = Math.ceil(height * scale);
+          const pen = sprite.getContext("2d");
+          pen.scale(sprite.width / width, sprite.height / height);
+          pen.translate(margin, -top);
+          pen.lineCap = "round";
+          pen.lineJoin = "round";
+
+          const curve = [point(0, 0), point(reach * .30, bend),
+            point(reach * .80, rise + bend * .48), point(reach, rise)];
+          engraveBranch(pen, curve, random, {
+            fullness,
+            strength: strength + random() * .13,
+            stemWidth: .91 + (y - 340) * .0018
+          });
+          return { x, y, reach, azimuth: Math.atan2(depth, dx), top, margin, width, height, sprite };
+        }));
+      }
+
+      function drawBoughs(context, poses, nearSide) {
+        for (const { branch, horizontal, depth, z } of poses) {
+          if ((z >= 0) !== nearSide || Math.abs(horizontal) < .012) continue;
+          context.save();
+          context.globalAlpha = .85 + .15 * clamp(z / 145, -1, 1);
+          context.transform(horizontal, depth * .11, 0, 1, branch.x, branch.y);
+          context.drawImage(branch.sprite, -branch.margin, branch.top, branch.width, branch.height);
+          context.restore();
+        }
+      }
+
+      function drawTrunk(context) {
+        const random = seededRandom(23612);
+        const trunk = [point(353, 802), point(364, 661), point(351, 483), point(359, 344)];
+        context.beginPath();
+        for (const side of [-1, 1]) {
+          for (let step = 0; step <= 30; step++) {
+            const t = side === -1 ? step / 30 : 1 - step / 30;
+            const center = cubic(trunk, t);
+            const x = center.x + side * (2.35 * (1 - t) ** 1.3 + .25 + random() * .38);
+            context.lineTo(x, center.y);
+          }
+        }
+        context.closePath();
+        context.fillStyle = INK.shadowGold;
+        context.globalAlpha = .55;
+        context.fill();
+        context.globalAlpha = 1;
+
+        for (let i = 0; i < 55; i++) {
+          const t = random() * .92;
+          const a = cubic(trunk, t);
+          const b = cubic(trunk, t + .008 + random() * .036);
+          const offsetX = (random() - .5) * (1 - t) * 4;
+          line(context, point(a.x + offsetX, a.y), point(b.x + offsetX + .18, b.y),
+            INK.fadedGold, .42, .25 + random() * .18);
+        }
+
+        const leader = [point(357, 401), point(362, 384), point(353, 361), point(360, 343)];
+        engraveBranch(context, leader, random, { strength: .71, fullness: 14, stemWidth: .95 });
+
+        for (let i = 0; i < 38; i++) {
+          const x = 360 + (random() - .5) * 265;
+          const y = 791 + random() * 20 - Math.abs(x - 360) * .026;
+          line(context, point(x, y), point(x + 3 + random() * 17, y - random() * .75),
+            INK.fadedGold, .5 + random() * .30, .13 + random() * .25);
+        }
+      }
+
+      const ornaments = [
+        [315, 457, 11, 7, 0], [387, 480, 16, 8, 1], [287, 540, 20, 7, 2],
+        [443, 550, 16, 10, 0], [366, 569, 17, 12, 1], [265, 622, 18, 9, 0],
+        [462, 618, 15, 8, 2], [324, 664, 13, 11, 1], [409, 693, 15, 9, 0],
+        [231, 710, 16, 8, 2], [481, 731, 16, 11, 1], [295, 744, 15, 7, 0]
+      ];
+
+      function drawOrnaments(context, cosine, sine, density, nearSide) {
+        ornaments.forEach(([rootX, rootY, thread, radius, pattern], index) => {
+          const side = index % 3 === 2 ? -1 : 1;
+          const dx = rootX - treeAxis;
+          const ring = Math.max(Math.abs(dx) + 8, (rootY - 339) * .32 + 11);
+          const depth = side * Math.sqrt(ring ** 2 - dx ** 2);
+          const z = dx * sine + depth * cosine;
+          if ((z >= 0) !== nearSide) return;
+
+          const x = treeAxis + dx * cosine - depth * sine;
+          const y = rootY + (z - Math.abs(depth)) * .12;
+          context.save();
+          context.globalAlpha = density * clamp(.72 + z / 95, .25, 1);
+          const center = y + thread + radius;
+          line(context, point(x, y), point(x - .4, center - radius), INK.gold, .67, .68);
+          stroke(context, INK.paleGold, .82, .84, path => {
+            path.rect(x - radius * .21, center - radius - 1.8, radius * .42, 2.6);
+          });
+
+          context.beginPath();
+          context.moveTo(x - 1, center - radius);
+          context.bezierCurveTo(x + radius * 1.22, center - radius * .94,
+            x + radius * 1.38, center + radius * .93, x + 1, center + radius * 1.04);
+          context.bezierCurveTo(x - radius * 1.38, center + radius,
+            x - radius * 1.13, center - radius * .92, x - 1, center - radius);
+          context.fillStyle = "#191D26";
+          context.fill();
+          context.lineWidth = 1;
+          context.strokeStyle = INK.gold;
+          context.stroke();
+
+          if (pattern === 0) {
+            diamond(context, x, center + .4, radius * .46, radius * .55, INK.paleGold, .88, .65);
+          } else if (pattern === 1) {
+            for (const side of [-1, 1]) {
+              stroke(context, INK.paleGold, .64, .78, path => {
+                path.moveTo(x, center - radius * .81);
+                path.bezierCurveTo(x + side * radius * .69, center - radius * .58,
+                  x + side * radius * .55, center + radius * .64, x + .7, center + radius * .91);
+              });
+            }
+          } else {
+            stroke(context, INK.paleGold, .68, .85, path => {
+              path.moveTo(x - radius * .88, center + 1);
+              path.quadraticCurveTo(x, center + radius * .67, x + radius * .86, center + 1);
+            });
+            dot(context, x, center - radius * .24, .85, INK.ivory, .74);
+          }
+          context.restore();
+        });
+      }
+
+      function snowflake(context, x, y, radius, rotation, opacity) {
+        for (let arm = 0; arm < 6; arm++) {
+          const angle = rotation + arm * TAU / 6;
+          const center = point(x, y);
+          const end = offset(center, angle, radius * (arm % 2 ? .91 : 1));
+          line(context, center, end, INK.ivory, .65, opacity);
+          const fork = offset(center, angle, radius * .64);
+          for (const side of [-1, 1]) {
+            line(context, fork, offset(fork, angle + side * .88, radius * .26), INK.paleGold, .63, opacity);
+          }
+        }
+      }
+
+      function drawMargins(context) {
+        const stars = [
+          [130, 305, 5, -.1], [206, 345, 9, .2], [503, 313, 6, .1],
+          [597, 284, 11, .32], [586, 385, 5, .1], [104, 426, 9, .08],
+          [176, 488, 14, .32], [538, 456, 8, .3], [624, 500, 11, -.1],
+          [91, 576, 6, .2], [140, 630, 8, .25], [575, 578, 14, .06],
+          [626, 651, 7, .28], [104, 703, 10, .19], [582, 715, 7, .2],
+          [178, 808, 5, -.2], [539, 812, 7, .18]
+        ];
+        stars.forEach(([x, y, radius, angle], i) => {
+          if (i % 3 === 1) {
+            snowflake(context, x, y, radius, angle, .57);
+          } else {
+            diamond(context, x, y, radius * .59, radius, INK.paleGold, .63);
+          }
+        });
+
+        const random = seededRandom(790);
+        for (let i = 0; i < 100; i++) {
+          const x = mix(67, 653, random());
+          const y = mix(266, 825, random());
+          if (Math.abs(x - 360) < mix(66, 211, (y - 266) / 559)) continue;
+          dot(context, x, y, .35 + random() * 1.03, INK.ivory, .24 + random() * .38);
+        }
+
+        const cornerSprigs = [
+          [64, 885, 78, 832, 97, 811, 112, 762],
+          [64, 885, 114, 867, 129, 851, 143, 824],
+          [64, 885, 89, 878, 124, 892, 160, 882],
+          [656, 885, 642, 840, 621, 802, 607, 762],
+          [656, 885, 603, 868, 595, 847, 573, 823],
+          [656, 885, 629, 879, 589, 894, 560, 879]
+        ];
+
+        cornerSprigs.forEach((values, i) => {
+          const curve = Array.from({ length: 4 }, (_, index) => point(values[index * 2], values[index * 2 + 1]));
+          engraveBranch(context, curve, random, {
+            fullness: i % 3 === 0 ? 25 : 17,
+            strength: i % 3 === 0 ? .58 : .49,
+            stemWidth: .89
+          });
+        });
+      }
+
+      function halo(context, x, y, radius, intensity) {
+        const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
+        gradient.addColorStop(0, `rgba(240, 197, 111, ${intensity})`);
+        gradient.addColorStop(.27, `rgba(223, 185, 112, ${intensity * .47})`);
+        gradient.addColorStop(1, "rgba(223, 185, 112, 0)");
+        context.fillStyle = gradient;
+        context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      }
+
+      function glint(context, x, y, size, brightness) {
+        if (brightness <= .04) return;
+
+        const height = size * (.45 + brightness * .55);
+        const width = height * .49;
+        halo(context, x, y, height * 1.95, brightness * .24);
+        stroke(context, INK.ivory, .62 + brightness * .49, brightness ** .82, path => {
+          path.moveTo(x, y - height);
+          path.lineTo(x, y + height);
+          path.moveTo(x - width, y);
+          path.lineTo(x + width, y);
+        });
+        dot(context, x, y, .6 + brightness * .44, INK.ivory, brightness);
+      }
+
+      function drawStar(context, time) {
+        const x = 360;
+        const y = 300;
+        const breath = .5 + .5 * Math.cos(time * 1.9);
+        const rayLengths = [33, 16, 24, 16, 31, 15, 23, 16];
+        halo(context, x, y, 51 + breath * 17, .16 + breath * .24);
+        halo(context, x, y, 23 + breath * 5, .19 + breath * .24);
+
+        context.save();
+        context.translate(x, y);
+        const center = point(0, 0);
+        for (let ray = 0; ray < 8; ray++) {
+          const angle = -Math.PI / 2 + ray * Math.PI / 4;
+          const inner = offset(center, angle, 6);
+          const outer = offset(center, angle, rayLengths[ray] * (.84 + breath * .42));
+          line(context, inner, outer, INK.paleGold, ray % 2 ? .74 : 1,
+            ray % 2 ? .41 + breath * .36 : .62 + breath * .34);
+        }
+
+        diamond(context, 0, 0, 14, 21, INK.ivory, .98, 1.05);
+        diamond(context, .6, 1, 9, 14, INK.gold, .75, .6);
+        glint(context, 0, 0, 12, .56 + breath * .44);
+        glint(context, -30, 12, 5, .18 + breath * .72);
+        glint(context, 31, -11, 6, .17 + (1 - breath) * .73);
+        context.restore();
+      }
+
+      const garlands = [
+        { radius: 42, y: 427, bulbs: 10 },
+        { radius: 79, y: 507, bulbs: 14 },
+        { radius: 107, y: 586, bulbs: 18 },
+        { radius: 140, y: 660, bulbs: 22 },
+        { radius: 160, y: 733, bulbs: 26 }
+      ];
+
+      function garlandPoint(garland, viewAngle, treeAngle, row) {
+        const z = Math.sin(viewAngle) * garland.radius;
+        const originalAngle = viewAngle - treeAngle;
+        const sag = Math.sin(originalAngle * 2 + row * .71) * (3 + row * 1.8);
+        return point(treeAxis + Math.cos(viewAngle) * garland.radius, garland.y + z * .19 + sag);
+      }
+
+      function drawGarlands(context, time, treeAngle, nearSide) {
+        garlands.forEach((garland, row) => {
+          const start = nearSide ? 0 : Math.PI;
+          const wire = path => {
+            for (let i = 0; i <= 32; i++) {
+              const p = garlandPoint(garland, start + i * Math.PI / 32, treeAngle, row);
+              if (i === 0) path.moveTo(p.x, p.y);
+              else path.lineTo(p.x, p.y);
+            }
+          };
+          if (nearSide) stroke(context, "#161B27", 2.5, .83, wire);
+          stroke(context, INK.paleGold, nearSide ? .9 : .58, nearSide ? .69 : .29, wire);
+
+          for (let i = 0; i < garland.bulbs; i++) {
+            const azimuth = (i + .42) * TAU / garland.bulbs;
+            const viewAngle = azimuth + treeAngle;
+            const depth = Math.sin(viewAngle);
+            if ((depth >= 0) !== nearSide) continue;
+
+            const { x, y } = garlandPoint(garland, viewAngle, treeAngle, row);
+            const shimmer = .5 + .5 * Math.cos(time * 2.65 - i * .60 + row * .96);
+            const shine = shimmer ** 2.5;
+            const brightness = clamp(.64 + depth * .54, .24, 1);
+            const size = 1.5 + ((i * 7 + row * 3) % 11) * .085;
+            halo(context, x, y + 1, 8 + shine * 10, brightness * (.12 + shine * .56));
+            line(context, point(x, y - 1.7), point(x + .35, y + .4), INK.gold, .65, brightness * .74);
+            dot(context, x + .35, y + 1.25, size * (.68 + shine * .67), INK.paleGold, brightness * (.43 + shine * .56));
+            dot(context, x, y + .92, size * (.27 + shine * .24), INK.ivory, brightness * (.51 + shine * .49));
+            if (nearSide && (i + row * 2) % 3 === 0) {
+              glint(context, x + .22, y + 1, 6 + size * 1.7, brightness * Math.max(0, (shine - .57) / .43));
+            }
+          }
+        });
+      }
+
+      const sparks = [
+        [316, 355, 8], [411, 387, 10], [294, 431, 8], [460, 477, 11],
+        [238, 509, 12], [513, 559, 11], [196, 599, 11], [557, 663, 13],
+        [167, 715, 12], [553, 757, 12],
+        [233, 281, 9], [503, 350, 9], [167, 405, 12], [558, 424, 10],
+        [611, 540, 11], [122, 558, 11], [110, 675, 8], [610, 736, 12],
+        [256, 799, 8], [469, 806, 8]
+      ];
+
+      function drawSparkles(context, time, density) {
+        sparks.forEach(([x, y, size], index) => {
+          const strength = index < 10 ? 1 : density * .86;
+          const phase = (time * (.79 + index % 3 * .1) + index * .43) % 3.2;
+          if (strength === 0 || phase >= 1.15) return;
+
+          const flash = Math.sin(phase / 1.15 * Math.PI) ** 2;
+          const drift = Math.sin(time * 1.25 + index * 1.8) * 6;
+          const center = point(x + drift, y - phase * 12);
+          const fleck = offset(center, -.72, size * 1.06);
+          glint(context, center.x, center.y, size, flash * strength);
+          dot(context, fleck.x, fleck.y, 1.25, INK.paleGold, flash * strength * .72);
+        });
+      }
+
+      const snowRandom = seededRandom(10891);
+      const snowSpan = 609;
+      const snow = Array.from({ length: 98 }, (_, index) => {
+        const depth = snowRandom();
+        return {
+          x: 31 + snowRandom() * 658,
+          y: snowRandom() * snowSpan,
+          speed: mix(17, 52, depth),
+          phase: snowRandom() * TAU,
+          sway: mix(7, 27, depth),
+          radius: mix(.65, 2.35, depth),
+          opacity: mix(.30, .74, depth),
+          extra: index >= 36
+        };
+      });
+
+      function drawSnow(context, time, density) {
+        for (const flake of snow) {
+          if (flake.extra && density === 0) continue;
+          const travel = (flake.y + time * flake.speed) % snowSpan;
+          const x = flake.x + flake.sway * Math.sin(time * .91 + flake.phase);
+          const y = 229 + travel;
+          const edge = Math.min(travel / 40, (snowSpan - travel) / 43, 1);
+          const twinkle = .85 + .15 * Math.sin(time * 1.4 + flake.phase);
+          const opacity = flake.opacity * edge * twinkle * (flake.extra ? density : 1);
+          dot(context, x, y, flake.radius, INK.ivory, opacity);
+        }
+      }
+
+      const paper = paperSurface();
+      const state = {
+        time: 0,
+        playing: true,
+        density: 0,
+        targetDensity: 0,
+        previousFrame: null,
+        lastPaint: -Infinity,
+        frameId: null
+      };
+
+      let layers;
+
+      function makeLayer(paint) {
+        const layer = document.createElement("canvas");
+        layer.width = canvas.width;
+        layer.height = canvas.height;
+        const context = layer.getContext("2d");
+        context.setTransform(layer.width / WIDTH, 0, 0, layer.height / HEIGHT, 0, 0);
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        paint(context);
+        return layer;
+      }
+
+      function resize() {
+        const { width, height } = poster.getBoundingClientRect();
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        const pixelWidth = Math.max(1, Math.round(width * pixelRatio));
+        const pixelHeight = Math.max(1, Math.round(height * pixelRatio));
+        if (layers && canvas.width === pixelWidth && canvas.height === pixelHeight) return;
+
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+        ctx.setTransform(pixelWidth / WIDTH, 0, 0, pixelHeight / HEIGHT, 0, 0);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        layers = {
+          margins: makeLayer(drawMargins),
+          trunk: makeLayer(drawTrunk),
+          boughs: makeBoughs(pixelWidth / WIDTH)
+        };
+        paintFrame();
+      }
+
+      function composite(layer, opacity = 1) {
+        ctx.globalAlpha = opacity;
+        ctx.drawImage(layer, 0, 0, WIDTH, HEIGHT);
+        ctx.globalAlpha = 1;
+      }
+
+      function drawTurningTree(context, time, density) {
+        const angle = (time % treeTurnDuration) * TAU / treeTurnDuration;
+        const cosine = Math.cos(angle);
+        const sine = Math.sin(angle);
+        const poses = layers.boughs.map(branch => {
+          const viewAngle = branch.azimuth + angle;
+          const depth = Math.sin(viewAngle);
+          return { branch, horizontal: Math.cos(viewAngle), depth, z: depth * branch.reach };
+        }).sort((a, b) => a.z - b.z);
+
+        drawGarlands(context, time, angle, false);
+        if (density > 0) drawOrnaments(context, cosine, sine, density, false);
+        drawBoughs(context, poses, false);
+        composite(layers.trunk);
+        drawBoughs(context, poses, true);
+        if (density > 0) drawOrnaments(context, cosine, sine, density, true);
+        drawGarlands(context, time, angle, true);
+      }
+
+      function paintFrame() {
+        const sweep = Math.min((state.time % 3.6) / 2.7, 1);
+        greeting.style.setProperty("--title-sweep", `${mix(120, -20, sweep)}%`);
+        composite(paper);
+        if (state.density > 0) composite(layers.margins, state.density);
+        drawTurningTree(ctx, state.time, state.density);
+        drawSnow(ctx, state.time, state.density);
+        drawStar(ctx, state.time);
+        drawSparkles(ctx, state.time, state.density);
+      }
+
+      function requestFrame() {
+        if (state.frameId === null) state.frameId = requestAnimationFrame(animate);
+      }
+
+      function animate(now) {
+        state.frameId = null;
+        const elapsed = state.previousFrame === null ? 0 : Math.min(now - state.previousFrame, 50);
+        state.previousFrame = now;
+        if (state.playing) state.time += elapsed / 1000;
+
+        const transitioning = state.density !== state.targetDensity;
+        if (transitioning) {
+          const next = mix(state.density, state.targetDensity, 1 - Math.exp(-elapsed / 125));
+          state.density = Math.abs(next - state.targetDensity) < .004 ? state.targetDensity : next;
+        }
+
+        if (transitioning || now - state.lastPaint >= 25) {
+          paintFrame();
+          state.lastPaint = now;
+        }
+
+        if (state.playing || state.density !== state.targetDensity) {
+          requestFrame();
+        } else {
+          state.previousFrame = null;
+        }
+      }
+
+      function setPlaying(playing) {
+        state.playing = playing;
+        if (playing) {
+          state.previousFrame = null;
+          requestFrame();
+        } else {
+          paintFrame();
+        }
+      }
+
+      document.addEventListener("keydown", event => {
+        if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+
+        if (event.key.toLowerCase() === "d") {
+          event.preventDefault();
+          if (event.repeat) return;
+          state.targetDensity = 1 - state.targetDensity;
+          const rich = state.targetDensity === 1;
+          poster.dataset.density = rich ? "rich" : "minimal";
+          status.textContent = rich ? "Rich decorations." : "Minimal decorations.";
+
+          if (motionPreference.matches) {
+            state.density = state.targetDensity;
+            paintFrame();
+          } else {
+            requestFrame();
+          }
+        } else if (event.code === "Space") {
+          event.preventDefault();
+          if (event.repeat) return;
+          setPlaying(!state.playing);
+          status.textContent = state.playing ? "Animation playing." : "Animation paused.";
+        }
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        state.previousFrame = null;
+      });
+
+      resize();
+      new ResizeObserver(resize).observe(poster);
+      window.addEventListener("resize", resize);
+      if (state.playing) requestFrame();
+    })();
+  </script>
+</body>
+</html>
